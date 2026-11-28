@@ -32,8 +32,11 @@ export const useSessionStore = defineStore('session', {
     async login(email, password, remember) {
       this.user = await identityService.signIn(email, password, remember)
     },
-    async loginWithGoogle() {
-      this.user = await identityService.signInWithGoogle()
+    async inspectGoogleSignIn(options = {}) {
+      return identityService.inspectGoogleSignIn(options)
+    },
+    async loginWithGoogle(options = {}) {
+      this.user = await identityService.signInWithGoogle(options)
     },
     async register(profile) {
       this.user = await identityService.register(profile)
