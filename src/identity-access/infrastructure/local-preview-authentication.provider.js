@@ -1,3 +1,4 @@
+import { UserRole } from '../domain/model/value-objects/user-role.js'
 import { LocalStorageUserRepository } from './persistence/local-storage-user.repository.js'
 
 const CREDENTIALS_KEY = 'flotix:identity-access.local-credentials.v1'
@@ -85,8 +86,8 @@ export class LocalPreviewAuthenticationProvider {
     return { ...user, authMode: 'local-development' }
   }
 
-  signInWithGoogle() {
-    throw new Error('auth.errors.googleNotConfigured')
+  signInWithGoogle({ role = UserRole.OWNER } = {}) {
+    return this.enterPreview(role)
   }
 
   enterPreview(role) {
