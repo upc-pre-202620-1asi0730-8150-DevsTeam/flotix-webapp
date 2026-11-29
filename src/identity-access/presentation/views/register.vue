@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, watch } from 'vue'
+import { ref, computed, nextTick, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.store.js'
@@ -7,16 +7,20 @@ import { UserRole } from '../../domain/model/value-objects/user-role.js'
 import { PLAN_CATALOG, findPlan } from '../../domain/model/value-objects/subscription-plan.js'
 import { subscriptionService } from '../../application/subscription.service.js'
 import { GOOGLE_AUTH_ENABLED } from '../../infrastructure/google-auth.service.js'
+import { googleOnboardingStorage } from '../../infrastructure/google-onboarding-storage.js'
 import AuthShell from '../components/auth-shell.component.vue'
 import GoogleSignInButton from '../components/google-sign-in-button.component.vue'
+import GoogleOnboarding from '../components/google-onboarding.component.vue'
 import LegalDocumentModal from '../components/legal-document-modal.component.vue'
 
 const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
 const session = useSessionStore()
-const localFallbackEnabled = import.meta.env.DEV
 const googleEnabled = ref(GOOGLE_AUTH_ENABLED)
+const savedGoogleState = googleOnboardingStorage.load()
+const googleRolePrompt = ref(savedGoogleState)
+const googleBusy = ref(false)
 const legalModalOpen = ref(false)
 const legalDocument = ref('terms')
 const error = ref('')
@@ -48,18 +52,27 @@ function formatExpiry() {
 }
 function cardIsValid() {
   const digits = card.value.number.replace(/\D/g, '')
+  if (!/^(0[1-9]|1[0-2])\/\d{2}$/.test(card.value.expiry)) return false
   const [mm, yy] = card.value.expiry.split('/').map(Number)
   const now = new Date()
-  const notExpired = yy != null && mm >= 1 && mm <= 12 && (2000 + yy > now.getFullYear() || (2000 + yy === now.getFullYear() && mm >= now.getMonth() + 1))
+  const notExpired = 2000 + yy > now.getFullYear() || (2000 + yy === now.getFullYear() && mm >= now.getMonth() + 1)
   return card.value.holder.trim().length > 1 && digits.length >= 13 && notExpired && /^\d{3,4}$/.test(card.value.cvv)
 }
 const currentDate = new Date()
 const minLicenseExpiry = `${currentDate.getFullYear()}-${String(currentDate.getMonth() + 1).padStart(2, '0')}-${String(currentDate.getDate()).padStart(2, '0')}`
 
-function roleFromQuery(value) {
+function explicitRoleFromQuery(value) {
   const role = String(value ?? '').toLowerCase()
-  return Object.values(UserRole).find((candidate) => candidate.toLowerCase() === role) ?? UserRole.OWNER
+  return Object.values(UserRole).find((candidate) => candidate.toLowerCase() === role) ?? null
 }
+
+function roleFromQuery(value) {
+  return explicitRoleFromQuery(value) ?? UserRole.OWNER
+}
+
+const initialGoogleRole = computed(() =>
+  requestedPlan.value ? UserRole.OWNER : explicitRoleFromQuery(route.query.role)
+)
 
 function errorText(message) {
   return message.startsWith('auth.') ? t(message) : message
@@ -193,23 +206,69 @@ async function submit() {
   }
 }
 
+const restoredGooglePlan = computed(() => findPlan(googleRolePrompt.value?.planId) ?? requestedPlan.value)
+
 async function signUpWithGoogle(idToken) {
   error.value = ''
-  if (form.value.role === UserRole.OWNER && !plan.value) {
-    error.value = 'auth.errors.ownerPlanRequired'
-    return
-  }
-
+  googleBusy.value = true
   try {
-    await session.loginWithGoogle({
-      ...(typeof idToken === 'string' ? { idToken } : {}),
-      role: form.value.role,
-      plan: form.value.role === UserRole.OWNER ? plan.value?.id ?? null : null
+    const details = await session.inspectGoogleSignIn({
+      ...(typeof idToken === 'string' ? { idToken } : {})
     })
-    router.push('/dashboard')
+
+    if (details.profile) {
+      googleOnboardingStorage.clear()
+      await session.loginWithGoogle({ idToken: details.idToken })
+      router.replace('/dashboard')
+      return
+    }
+
+    const pending = {
+      idToken: details.idToken,
+      email: details.email,
+      firstName: details.firstName,
+      lastName: details.lastName,
+      picture: details.picture,
+      exp: details.exp,
+      role: initialGoogleRole.value,
+      planId: requestedPlan.value?.id ?? null,
+      step: 'role',
+      origin: 'register',
+      fromLogin: false
+    }
+    googleOnboardingStorage.save(pending)
+    googleRolePrompt.value = pending
   } catch (exception) {
     error.value = exception.message
+  } finally {
+    googleBusy.value = false
   }
+}
+
+function updateGoogleState(patch) {
+  googleOnboardingStorage.patch(patch)
+}
+
+function finishGoogleOnboarding() {
+  googleOnboardingStorage.clear()
+  googleRolePrompt.value = null
+  router.replace('/dashboard')
+}
+
+function switchGoogleAccount() {
+  const cameFromLogin = Boolean(googleRolePrompt.value?.fromLogin)
+  googleOnboardingStorage.clear()
+  googleRolePrompt.value = null
+  error.value = ''
+  if (cameFromLogin) router.replace('/login')
+}
+
+async function useEmailRegister() {
+  googleOnboardingStorage.clear()
+  googleRolePrompt.value = null
+  error.value = ''
+  await nextTick()
+  document.getElementById('register-company')?.focus()
 }
 </script>
 
@@ -219,13 +278,29 @@ async function signUpWithGoogle(idToken) {
       <h2 class="auth-title">{{ t('auth.register.title') }}</h2>
       <p class="auth-subtitle">{{ t('auth.register.subtitle') }}</p>
 
-      
-      <GoogleSignInButton v-if="googleEnabled" mode="signup" class="google-button" @credential="signUpWithGoogle" @unavailable="googleEnabled = false" />
-      <button v-else type="button" class="auth-button auth-button-outline google-button" @click="signUpWithGoogle()">
-        <svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.91c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.39 38.06 46.98 31.9 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.73-6c-2.14 1.44-4.88 2.3-8.17 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-        <span>{{ t('auth.register.google') }}</span>
-      </button>
-      <div class="auth-divider"><span>{{ t('auth.login.orEmail') }}</span></div>
+      <GoogleOnboarding
+        v-if="googleRolePrompt"
+        mode="register"
+        :prompt="googleRolePrompt"
+        :show-new-account-notice="Boolean(googleRolePrompt.fromLogin)"
+        :initial-role="googleRolePrompt.role ?? initialGoogleRole"
+        :initial-plan="restoredGooglePlan"
+        :initial-step="googleRolePrompt.step"
+        @state-change="updateGoogleState"
+        @switch-account="switchGoogleAccount"
+        @use-email="useEmailRegister"
+        @complete="finishGoogleOnboarding"
+      />
+
+      <template v-else>
+      <template v-if="step === 'account'">
+        <GoogleSignInButton v-if="googleEnabled" mode="signup" class="google-button" @credential="signUpWithGoogle" @unavailable="googleEnabled = false" />
+        <button v-else type="button" class="auth-button auth-button-outline google-button" :disabled="googleBusy" @click="signUpWithGoogle()">
+          <svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.91c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.39 38.06 46.98 31.9 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.73-6c-2.14 1.44-4.88 2.3-8.17 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          <span>{{ t('auth.register.google') }}</span>
+        </button>
+        <div class="auth-divider"><span>{{ t('auth.login.orEmail') }}</span></div>
+      </template>
 
       <form class="register-form" @submit.prevent="submit">
 <div v-show="step === 'account'" class="register-fields">
@@ -352,6 +427,7 @@ async function signUpWithGoogle(idToken) {
         </button>
       </form>
       <p class="auth-foot">{{ t('auth.register.haveAccount') }} <RouterLink class="auth-link" to="/login">{{ t('auth.register.login') }}</RouterLink></p>
+      </template>
     </section>
     <LegalDocumentModal v-model="legalModalOpen" :kind="legalDocument" />
   </AuthShell>
