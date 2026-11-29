@@ -1,5 +1,7 @@
 import { http } from '@/shared/infrastructure/http-client.js'
 import { Session } from '@/shared/infrastructure/session.js'
+import { UserRole } from '../domain/model/value-objects/user-role.js'
+import { decodeGoogleIdToken, requestGoogleIdToken } from './google-auth.service.js'
 
 const normalizeEmail = (email) => email.trim().toLowerCase()
 
@@ -63,8 +65,64 @@ export class ApiAuthenticationProvider {
     }
   }
 
-  async signInWithGoogle() {
-    throw new Error('auth.errors.googleNotConfigured')
+  /**
+   * Reads the Google credential (without creating anything) to determine whether the email already
+   * has a Flotix profile. The caller uses this to ask for the role only when it is actually needed.
+   */
+  async inspectGoogleSignIn({ idToken } = {}) {
+    const credential = idToken || (await requestGoogleIdToken())
+    const claims = decodeGoogleIdToken(credential)
+    const email = normalizeEmail(claims.email ?? '')
+
+    if (!email) throw new Error('auth.errors.googleEmailMissing')
+
+    return {
+      idToken: credential,
+      email,
+      firstName: String(claims.given_name ?? '').trim(),
+      lastName: String(claims.family_name ?? '').trim(),
+      profile: await this._findProfileByEmail(email)
+    }
+  }
+
+  async signInWithGoogle({ idToken, role, plan } = {}) {
+    const credential = idToken || (await requestGoogleIdToken())
+    let authUser
+
+    try {
+      // Refuse to create a profile without an explicitly chosen role (and plan, for owners),
+      // before calling the API.
+      const inspection = await this.inspectGoogleSignIn({ idToken: credential })
+      if (!inspection.profile) {
+        if (!Object.values(UserRole).includes(role)) {
+          throw new Error('auth.errors.googleRoleRequired')
+        }
+        if (role === UserRole.OWNER && !plan) {
+          throw new Error('auth.errors.ownerPlanRequired')
+        }
+      }
+
+      const { data } = await http.post('tokens/google', { idToken: credential })
+      authUser = data
+      Session.set({ token: authUser.token, authUserId: authUser.id }, false)
+
+      let profile = await this._findProfileByEmail(authUser.email ?? '')
+      if (!profile) {
+        const created = await http.post('profiles', {
+          firstName: (authUser.firstName || inspection.firstName || 'Google').slice(0, 50),
+          lastName: (authUser.lastName || inspection.lastName || '-').slice(0, 50),
+          email: normalizeEmail(authUser.email ?? ''),
+          role,
+          ...(role === UserRole.OWNER && plan ? { plan } : {})
+        })
+        profile = created.data
+      }
+
+      return this._sessionUser(authUser, profile)
+    } catch (error) {
+      Session.clear()
+      throw error
+    }
   }
 
   async _createToken(email, password) {

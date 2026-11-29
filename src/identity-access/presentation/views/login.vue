@@ -1,16 +1,20 @@
 <script setup>
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSessionStore } from '../stores/session.store.js'
 import { AUTH_PREVIEW_ENABLED } from '../../application/user-authentication.js'
 import { UserRole } from '../../domain/model/value-objects/user-role.js'
+import { PLAN_CATALOG } from '../../domain/model/value-objects/subscription-plan.js'
+import { GOOGLE_AUTH_ENABLED } from '../../infrastructure/google-auth.service.js'
 import AuthShell from '../components/auth-shell.component.vue'
+import GoogleSignInButton from '../components/google-sign-in-button.component.vue'
 
 const router = useRouter()
 const { t } = useI18n()
 const session = useSessionStore()
 const previewEnabled = AUTH_PREVIEW_ENABLED
+const googleEnabled = ref(GOOGLE_AUTH_ENABLED)
 const localFallbackEnabled = import.meta.env.DEV
 const previewRole = ref(UserRole.OWNER)
 const previewRoles = Object.values(UserRole)
@@ -20,8 +24,23 @@ const showPassword = ref(false)
 const remember = ref(false)
 const error = ref('')
 
+// When a Google account has no Flotix profile yet, ask for the role before creating anything.
+const googleRolePrompt = ref(null)
+const googleRole = ref(null)
+const googleRoles = Object.values(UserRole)
+const googlePlans = Object.values(PLAN_CATALOG)
+const googlePlan = ref(null)
+const googleBusy = ref(false)
+
+watch(googleRole, (role) => {
+  if (role !== UserRole.OWNER) googlePlan.value = null
+})
+
 function errorText(message) {
   return message.startsWith('auth.') ? t(message) : message
+}
+function googlePlanLimitText(plan) {
+  return plan.vehicleLimit ? t('auth.plan.upTo', { count: plan.vehicleLimit }) : t('auth.plan.unlimited')
 }
 async function submit() {
   error.value = ''
@@ -33,13 +52,67 @@ async function submit() {
   }
 }
 
-async function signInWithGoogle() {
+async function signInWithGoogle(idToken) {
   error.value = ''
+  googleBusy.value = true
   try {
-    await session.loginWithGoogle()
+    const details = await session.inspectGoogleSignIn({
+      ...(typeof idToken === 'string' ? { idToken } : {})
+    })
+
+    if (details.profile) {
+      await session.loginWithGoogle({ idToken: details.idToken })
+      router.push('/dashboard')
+      return
+    }
+
+    googleRole.value = null
+    googlePlan.value = null
+    googleRolePrompt.value = {
+      idToken: details.idToken,
+      email: details.email,
+      firstName: details.firstName,
+      lastName: details.lastName
+    }
   } catch (exception) {
     error.value = exception.message
+  } finally {
+    googleBusy.value = false
   }
+}
+
+async function confirmGoogleRole() {
+  if (!googleRolePrompt.value || !googleRole.value) {
+    error.value = 'auth.errors.googleRoleRequired'
+    return
+  }
+  if (googleRole.value === UserRole.OWNER && !googlePlan.value) {
+    error.value = 'auth.errors.ownerPlanRequired'
+    return
+  }
+
+  error.value = ''
+  googleBusy.value = true
+  try {
+    await session.loginWithGoogle({
+      idToken: googleRolePrompt.value.idToken,
+      role: googleRole.value,
+      plan: googlePlan.value?.id ?? null
+    })
+    googleRolePrompt.value = null
+    router.push('/dashboard')
+  } catch (exception) {
+    error.value = exception.message
+  } finally {
+    googleBusy.value = false
+  }
+}
+
+function cancelGoogleRole() {
+  googleRolePrompt.value = null
+  googleRole.value = null
+  googlePlan.value = null
+  error.value = ''
 }
 
 function enterPreview() {
@@ -70,37 +143,77 @@ function enterPreview() {
         </div>
       </div>
 
-      <button type="button" class="auth-button auth-button-outline google-button" @click="signInWithGoogle">
-        <svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.91c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.39 38.06 46.98 31.9 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.73-6c-2.14 1.44-4.88 2.3-8.17 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
-        <span>{{ t('auth.login.google') }}</span>
-      </button>
-      <div class="auth-divider"><span>{{ t('auth.login.orEmail') }}</span></div>
+      <template v-if="!googleRolePrompt">
+        <GoogleSignInButton v-if="googleEnabled" mode="signin" class="google-button" @credential="signInWithGoogle" @unavailable="googleEnabled = false" />
+        <button v-else type="button" class="auth-button auth-button-outline google-button" :disabled="googleBusy" @click="signInWithGoogle()">
+          <svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true"><path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"/><path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.91c-.58 2.96-2.26 5.48-4.76 7.18l7.73 6C44.39 38.06 46.98 31.9 46.98 24.55z"/><path fill="#FBBC05" d="M10.53 28.59a14.4 14.4 0 0 1 0-9.18l-7.98-6.19a23.9 23.9 0 0 0 0 21.56l7.98-6.19z"/><path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.9-5.8l-7.73-6c-2.14 1.44-4.88 2.3-8.17 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"/></svg>
+          <span>{{ t('auth.login.google') }}</span>
+        </button>
+      </template>
 
-      <form class="auth-form" @submit.prevent="submit">
-        <div class="auth-field">
-          <label for="login-email">{{ t('auth.login.email') }} <span class="required">*</span></label>
-          <div class="auth-input-wrap">
-            <i class="pi pi-envelope field-icon" aria-hidden="true" />
-            <input id="login-email" v-model="email" type="email" :placeholder="t('auth.login.emailPlaceholder')" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required />
-          </div>
+      <section v-else class="google-role-prompt" role="group" :aria-label="t('auth.google.lastStep')">
+        <h3 class="google-role-title">{{ t('auth.google.lastStep') }}</h3>
+        <p class="google-role-subtitle">{{ t('auth.google.lastStepSubtitle') }}</p>
+        <p class="google-role-email">{{ googleRolePrompt.email }}</p>
+        <span class="auth-label">{{ t('auth.register.roleLabel') }}</span>
+        <div class="role-segment" role="radiogroup" :aria-label="t('auth.register.roleLabel')">
+          <label v-for="role in googleRoles" :key="role" :class="{ selected: googleRole === role }">
+            <input v-model="googleRole" type="radio" :value="role" />
+            <span>{{ t(`auth.register.${role.toLowerCase()}`) }}</span>
+          </label>
         </div>
-        <div class="auth-field">
-          <label for="login-password">{{ t('auth.login.password') }} <span class="required">*</span></label>
-          <div class="auth-input-wrap">
-            <i class="pi pi-lock field-icon" aria-hidden="true" />
-            <input id="login-password" v-model="password" :type="showPassword ? 'text' : 'password'" :placeholder="t('auth.login.passwordPlaceholder')" autocomplete="current-password" required />
-            <button type="button" class="password-toggle" :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')" @click="showPassword = !showPassword"><i :class="showPassword ? 'pi pi-eye-slash' : 'pi pi-eye'" aria-hidden="true" /></button>
+        <div v-if="googleRole === UserRole.OWNER" class="google-plan-picker">
+          <p>{{ t('auth.register.ownerPlanPrompt') }}</p>
+          <div class="plan-choice-grid" role="group" :aria-label="t('auth.register.ownerPlanPrompt')">
+            <button
+              v-for="item in googlePlans"
+              :key="item.id"
+              type="button"
+              :class="{ selected: googlePlan?.id === item.id }"
+              @click="googlePlan = item"
+            >
+              <strong>{{ item.name }}</strong>
+              <span>S/ {{ item.priceMonthly }} {{ t('auth.plan.perMonth') }}</span>
+              <small>{{ googlePlanLimitText(item) }}</small>
+            </button>
           </div>
-        </div>
-        <div class="auth-row">
-          <label class="auth-check"><input v-model="remember" type="checkbox" /><span>{{ t('auth.login.remember') }}</span></label>
-          <RouterLink class="auth-link" to="/forgot-password">{{ t('auth.login.forgot') }}</RouterLink>
         </div>
         <p v-if="error" class="auth-alert" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true" /><span>{{ errorText(error) }}</span></p>
-        <button class="auth-button auth-button-primary" type="submit">{{ t('auth.login.submit') }}</button>
-      </form>
+        <div class="google-role-actions">
+          <button type="button" class="auth-button auth-button-outline" :disabled="googleBusy" @click="cancelGoogleRole">{{ t('auth.google.cancel') }}</button>
+          <button type="button" class="auth-button auth-button-primary" :disabled="!googleRole || googleBusy || (googleRole === UserRole.OWNER && !googlePlan)" @click="confirmGoogleRole">{{ t('auth.google.finish') }}</button>
+        </div>
+      </section>
 
-      <p class="auth-foot">{{ t('auth.login.noAccount') }} <RouterLink class="auth-link" to="/register">{{ t('auth.login.register') }}</RouterLink></p>
+      <template v-if="!googleRolePrompt">
+        <div class="auth-divider"><span>{{ t('auth.login.orEmail') }}</span></div>
+
+        <form class="auth-form" @submit.prevent="submit">
+          <div class="auth-field">
+            <label for="login-email">{{ t('auth.login.email') }} <span class="required">*</span></label>
+            <div class="auth-input-wrap">
+              <i class="pi pi-envelope field-icon" aria-hidden="true" />
+              <input id="login-email" v-model="email" type="email" :placeholder="t('auth.login.emailPlaceholder')" autocomplete="username" autocapitalize="none" spellcheck="false" inputmode="email" required />
+            </div>
+          </div>
+          <div class="auth-field">
+            <label for="login-password">{{ t('auth.login.password') }} <span class="required">*</span></label>
+            <div class="auth-input-wrap">
+              <i class="pi pi-lock field-icon" aria-hidden="true" />
+              <input id="login-password" v-model="password" :type="showPassword ? 'text' : 'password'" :placeholder="t('auth.login.passwordPlaceholder')" autocomplete="current-password" required />
+              <button type="button" class="password-toggle" :aria-label="showPassword ? t('auth.hidePassword') : t('auth.showPassword')" @click="showPassword = !showPassword"><i :class="showPassword ? 'pi pi-eye-slash' : 'pi pi-eye'" aria-hidden="true" /></button>
+            </div>
+          </div>
+          <div class="auth-row">
+            <label class="auth-check"><input v-model="remember" type="checkbox" /><span>{{ t('auth.login.remember') }}</span></label>
+            <RouterLink class="auth-link" to="/forgot-password">{{ t('auth.login.forgot') }}</RouterLink>
+          </div>
+          <p v-if="error" class="auth-alert" role="alert"><i class="pi pi-exclamation-circle" aria-hidden="true" /><span>{{ errorText(error) }}</span></p>
+          <button class="auth-button auth-button-primary" type="submit">{{ t('auth.login.submit') }}</button>
+        </form>
+
+        <p class="auth-foot">{{ t('auth.login.noAccount') }} <RouterLink class="auth-link" to="/register">{{ t('auth.login.register') }}</RouterLink></p>
+      </template>
     </section>
   </AuthShell>
 </template>
@@ -149,5 +262,27 @@ function enterPreview() {
 .auth-preview-actions select { min-width: 0; flex: 1; }
 .auth-preview-actions button { border-color: #0879e8; background: #0879e8; color: #fff; font-weight: 600; cursor: pointer; }
 .auth-preview-actions button:hover { background: #0662bd; }
-@media (max-width: 520px) { .auth-row { align-items: flex-start; flex-direction: column; gap: .65rem; } }
+.google-role-prompt { display: grid; gap: .75rem; margin-top: 1.25rem; padding: 1rem; border: 1px solid #bfdbfe; border-radius: 10px; background: #f8fbff; }
+.google-role-title { margin: 0; color: #0f172a; font-size: 1.1rem; }
+.google-role-subtitle { margin: -.35rem 0 0; color: #64748b; font-size: .85rem; }
+.google-role-email { margin: 0; color: #0879e8; font-size: .85rem; font-weight: 600; overflow-wrap: anywhere; }
+.auth-label { font-size: .875rem; font-weight: 600; }
+.role-segment { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; padding: 3px; border: 1px solid #e2e8f0; border-radius: 10px; background: #fff; }
+.role-segment label { position: relative; display: flex; min-height: 40px; align-items: center; justify-content: center; padding: .55rem .25rem; border-radius: 6px; color: #64748b; font-size: .8rem; font-weight: 600; text-align: center; cursor: pointer; }
+.role-segment label:hover { color: #0f172a; }
+.role-segment label.selected { background: #eef6ff; color: #0879e8; }
+.role-segment input { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.role-segment input:focus-visible + span { outline: 2px solid #f2a93d; outline-offset: 2px; }
+.google-role-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .6rem; }
+.google-role-actions .auth-button { min-height: 44px; font-size: .9rem; }
+.google-plan-picker { padding: .75rem; border: 1px solid #dbeafe; border-radius: 8px; background: #fff; }
+.google-plan-picker > p { margin: 0 0 .6rem; color: #334155; font-size: .85rem; }
+.plan-choice-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.plan-choice-grid button { display: grid; gap: .2rem; min-width: 0; padding: .6rem .45rem; border: 1px solid #bfdbfe; border-radius: 7px; background: #fff; color: #0f172a; font: inherit; font-size: .8rem; text-align: left; cursor: pointer; }
+.plan-choice-grid button:hover, .plan-choice-grid button:focus-visible { border-color: #0879e8; background: #eff6ff; }
+.plan-choice-grid button.selected { border-color: #0879e8; background: #eef6ff; box-shadow: 0 0 0 2px rgba(8,121,232,.18); }
+.plan-choice-grid button span { color: #64748b; font-size: .72rem; }
+.plan-choice-grid button small { color: #64748b; font-size: .7rem; }
+.auth-button:disabled { opacity: .6; cursor: not-allowed; transform: none; }
+@media (max-width: 520px) { .auth-row { align-items: flex-start; flex-direction: column; gap: .65rem; } .google-role-actions { grid-template-columns: 1fr; } .plan-choice-grid { grid-template-columns: 1fr; } }
 </style>
