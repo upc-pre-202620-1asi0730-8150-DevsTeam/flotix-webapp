@@ -1,6 +1,6 @@
 {
   "name": "flotix-webapp",
-  "version": "2.1.0",
+  "version": "4.0.0",
   "private": true,
   "description": "Flotix - Plataforma inteligente de gestion integral de flotas (frontend SPA, DDD por Bounded Context)",
   "type": "module",
