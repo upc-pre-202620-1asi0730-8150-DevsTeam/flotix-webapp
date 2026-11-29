@@ -42,8 +42,18 @@ export class UserAuthentication {
     Session.clear()
   }
 
-  async signInWithGoogle() {
-    return this.provider.signInWithGoogle()
+  async inspectGoogleSignIn(options = {}) {
+    if (typeof this.provider.inspectGoogleSignIn !== 'function') {
+      throw new Error('auth.errors.googleUnavailable')
+    }
+    return this.provider.inspectGoogleSignIn(options)
+  }
+
+  async signInWithGoogle(options = {}) {
+    // Google auth must never silently fall back to a demo profile: surface the API error instead.
+    const user = await this.provider.signInWithGoogle(options)
+    Session.set(user)
+    return user
   }
 
   async requestPasswordReset(email) {
