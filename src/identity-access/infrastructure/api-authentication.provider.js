@@ -81,11 +81,13 @@ export class ApiAuthenticationProvider {
       email,
       firstName: String(claims.given_name ?? '').trim(),
       lastName: String(claims.family_name ?? '').trim(),
+      picture: String(claims.picture ?? '').trim(),
+      exp: Number(claims.exp ?? 0) || null,
       profile: await this._findProfileByEmail(email)
     }
   }
 
-  async signInWithGoogle({ idToken, role, plan } = {}) {
+  async signInWithGoogle({ idToken, role, plan, cardLast4 = null, cardExpiry = null } = {}) {
     const credential = idToken || (await requestGoogleIdToken())
     let authUser
 
@@ -113,7 +115,13 @@ export class ApiAuthenticationProvider {
           lastName: (authUser.lastName || inspection.lastName || '-').slice(0, 50),
           email: normalizeEmail(authUser.email ?? ''),
           role,
-          ...(role === UserRole.OWNER && plan ? { plan } : {})
+          ...(role === UserRole.OWNER && plan
+            ? {
+                plan,
+                ...(cardLast4 ? { paymentCardLast4: cardLast4 } : {}),
+                ...(cardExpiry ? { paymentCardExpiry: cardExpiry } : {})
+              }
+            : {})
         })
         profile = created.data
       }
