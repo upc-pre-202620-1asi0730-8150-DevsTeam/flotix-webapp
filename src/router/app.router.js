@@ -4,11 +4,11 @@ import { Session } from '@/shared/infrastructure/session.js'
 const MainLayout = () => import('@/platform/presentation/layouts/app-layout.vue')
 
 const routes = [
-  { path: '/', redirect: '/login' },
-  { path: '/login', name: 'login', component: () => import('@/identity-access/presentation/views/login.vue') },
-  { path: '/register', name: 'register', component: () => import('@/identity-access/presentation/views/register.vue') },
-  { path: '/forgot-password', name: 'forgot-password', component: () => import('@/identity-access/presentation/views/password-recovery.vue') },
-  { path: '/reset-password', name: 'reset-password', component: () => import('@/identity-access/presentation/views/password-recovery.vue') },
+  { path: '/', redirect: () => (Session.get() ? '/dashboard' : '/login') },
+  { path: '/login', name: 'login', meta: { guestOnly: true }, component: () => import('@/identity-access/presentation/views/login.vue') },
+  { path: '/register', name: 'register', meta: { guestOnly: true }, component: () => import('@/identity-access/presentation/views/register.vue') },
+  { path: '/forgot-password', name: 'forgot-password', meta: { guestOnly: true }, component: () => import('@/identity-access/presentation/views/password-recovery.vue') },
+  { path: '/reset-password', name: 'reset-password', meta: { guestOnly: true }, component: () => import('@/identity-access/presentation/views/password-recovery.vue') },
   {
     path: '/',
     component: MainLayout,
@@ -44,8 +44,12 @@ const app_router = createRouter({
 })
 
 app_router.beforeEach((to) => {
-  if (to.matched.some((record) => record.meta.requiresSession) && !Session.get()) {
+  const hasSession = Boolean(Session.get())
+  if (to.matched.some((record) => record.meta.requiresSession) && !hasSession) {
     return { name: 'login' }
+  }
+  if (to.matched.some((record) => record.meta.guestOnly) && hasSession) {
+    return { name: 'dashboard' }
   }
   return true
 })
