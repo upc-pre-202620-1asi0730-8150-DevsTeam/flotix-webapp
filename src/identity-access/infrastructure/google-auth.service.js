@@ -96,6 +96,15 @@ export function decodeGoogleIdToken(idToken) {
   }
 }
 
+/** Disables Google automatic account selection so the user can choose a different account. */
+export function disableGoogleAutoSelect() {
+  try {
+    window.google?.accounts?.id?.disableAutoSelect?.()
+  } catch {
+    /* ignore */
+  }
+}
+
 /** Opens Google One Tap when there is no rendered button (e.g. local preview mode). */
 export async function requestGoogleIdToken() {
   const identity = await initializeGoogleIdentity()

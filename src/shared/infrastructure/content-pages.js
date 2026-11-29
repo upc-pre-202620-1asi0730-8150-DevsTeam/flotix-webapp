@@ -64,7 +64,13 @@ export const pagesEn = {
       licenseExpiryExample: 'Example: Dec 31, 2028. Select the expiry date printed on your license.',
       submit: 'Create account', haveAccount: 'Already have an account?', login: 'Sign in',
       google: 'Sign up with Google', agreePrefix: 'I agree to the', termsLink: 'Terms', agreeJoin: 'and', privacyLink: 'Privacy Policy.',
-      continueToPayment: 'Continue to payment'
+      continueToPayment: 'Continue to payment',
+      profileTitle: 'Your role on Flotix',
+      profileSubtitle: 'Tell us how you will use the platform.',
+      continue: 'Continue',
+      backToCredentials: 'Back to account details',
+      edit: 'Edit',
+      emailAccount: 'Email account'
     },
     recovery: {
       title: 'Reset your password', subtitle: 'Enter your account email to request a password reset.', email: 'Email',
@@ -88,7 +94,13 @@ export const pagesEn = {
     google: {
       title: 'Choose an account', subtitle: 'to continue to Flotix',
       lastStep: 'One last step', lastStepSubtitle: 'Tell us who you are on the platform to finish creating your account.',
-      finish: 'Finish sign up', cancel: 'Cancel',
+      finish: 'Finish sign up', cancel: 'Cancel', back: 'Back to role and plan',
+      connectedWith: 'Google account', switchAccount: 'Switch account',
+      stepOf: 'Step {current} of {total}',
+      useEmailLogin: 'Sign in without Google (use email)',
+      useEmailRegister: 'Sign up without Google (use email)',
+      newAccountNotice: 'No Flotix account was found for this Google email yet. Complete these steps to create yours.',
+      sessionExpired: 'Your Google session expired. Sign in with Google again to continue.',
       existing: 'Continue with demo profile', new: 'Continue as a new profile', close: 'Close'
     },
     errors: {
@@ -449,7 +461,13 @@ export const pagesEs = {
       licenseExpiryExample: 'Ejemplo: 31/12/2028. Selecciona el vencimiento que aparece en tu licencia.',
       submit: 'Crear cuenta', haveAccount: '¿Ya tienes una cuenta?', login: 'Iniciar sesión',
       google: 'Registrarse con Google', agreePrefix: 'Acepto los', termsLink: 'Términos', agreeJoin: 'y la', privacyLink: 'Política de privacidad.',
-      continueToPayment: 'Continuar al pago'
+      continueToPayment: 'Continuar al pago',
+      profileTitle: 'Tu rol en Flotix',
+      profileSubtitle: 'Cuéntanos cómo usarás la plataforma.',
+      continue: 'Continuar',
+      backToCredentials: 'Volver a tus datos',
+      edit: 'Editar',
+      emailAccount: 'Cuenta con correo'
     },
     recovery: {
       title: 'Restablece tu contraseña', subtitle: 'Ingresa el correo de tu cuenta para solicitar el restablecimiento.', email: 'Correo electrónico',
@@ -473,7 +491,13 @@ export const pagesEs = {
     google: {
       title: 'Elige una cuenta', subtitle: 'para continuar en Flotix',
       lastStep: 'Un último paso', lastStepSubtitle: 'Cuéntanos qué rol tienes en la plataforma para terminar de crear tu cuenta.',
-      finish: 'Terminar registro', cancel: 'Cancelar',
+      finish: 'Terminar registro', cancel: 'Cancelar', back: 'Volver a rol y plan',
+      connectedWith: 'Cuenta de Google', switchAccount: 'Cambiar cuenta',
+      stepOf: 'Paso {current} de {total}',
+      useEmailLogin: 'Iniciar sesión sin Google (usar correo)',
+      useEmailRegister: 'Registrarse sin Google (usar correo)',
+      newAccountNotice: 'Aún no existe una cuenta Flotix con este correo de Google. Completa estos pasos para crearla.',
+      sessionExpired: 'Tu sesión de Google venció. Vuelve a iniciar sesión con Google para continuar.',
       existing: 'Continuar con perfil demo', new: 'Continuar como perfil nuevo', close: 'Cerrar'
     },
     errors: {
