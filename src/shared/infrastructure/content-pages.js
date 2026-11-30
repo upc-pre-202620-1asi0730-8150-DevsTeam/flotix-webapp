@@ -214,6 +214,9 @@ export const pagesEn = {
       start: 'Start repair', complete: 'Mark as completed'
     },
     confirmDelete: 'Delete this maintenance request?', deleteError: 'Could not delete the request', deleted: 'Request deleted',
+    confirmApprove: 'Approve the S/ {cost} quote for vehicle {plate}?',
+    confirmReject: 'Reject the S/ {cost} quote for vehicle {plate}?',
+    decisionSaved: 'Budget decision recorded',
     decisionError: 'Could not record the decision', startError: 'Could not start the repair', completeError: 'Could not complete the maintenance',
     form: {
       title: 'New maintenance request', subtitle: 'Describe the fault so a workshop can diagnose and quote it.',
@@ -611,6 +614,9 @@ export const pagesEs = {
       start: 'Iniciar reparación', complete: 'Marcar como completado'
     },
     confirmDelete: '¿Eliminar esta solicitud de mantenimiento?', deleteError: 'No se pudo eliminar la solicitud', deleted: 'Solicitud eliminada',
+    confirmApprove: '¿Aprobar el presupuesto de S/ {cost} para el vehículo {plate}?',
+    confirmReject: '¿Rechazar el presupuesto de S/ {cost} para el vehículo {plate}?',
+    decisionSaved: 'Decisión registrada',
     decisionError: 'No se pudo registrar la decisión', startError: 'No se pudo iniciar la reparación', completeError: 'No se pudo completar el mantenimiento',
     form: {
       title: 'Nueva solicitud de mantenimiento', subtitle: 'Describe la falla para que un taller pueda diagnosticarla y cotizarla.',

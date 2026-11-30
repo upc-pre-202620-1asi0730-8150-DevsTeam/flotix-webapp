@@ -6,6 +6,8 @@ import { useIncidentsStore } from '../stores/incidents.store.js'
 import { useApiFeedback } from '@/shared/presentation/composables/use-api-feedback.js'
 import { IncidentStatus } from '../../domain/model/value-objects/incident-status.js'
 import { useFleetStore } from '@/fleet-management/presentation/stores/fleet.store.js'
+import { useSessionStore } from '@/identity-access/presentation/stores/session.store.js'
+import { UserRole } from '@/identity-access/domain/model/value-objects/user-role.js'
 
 import PageHeader from '@/shared/presentation/components/page-header.component.vue'
 import AppButton from '@/shared/presentation/components/app-button.component.vue'
@@ -22,7 +24,9 @@ const router = useRouter()
 const confirm = useConfirm()
 const incidents = useIncidentsStore()
 const fleet = useFleetStore()
+const session = useSessionStore()
 const { run } = useApiFeedback()
+const isOwner = computed(() => session.role === UserRole.OWNER)
 
 const inspect = (id) => run(() => incidents.inspectIncident(id), { errorSummary: t('incidents.updateError') })
 const resolve = (id) => run(() => incidents.resolveIncident(id), { errorSummary: t('incidents.updateError') })
@@ -77,7 +81,7 @@ const resolved = computed(() => incidents.incidents.filter((i) => i.status === I
         </div>
         <StatusBadge :status="i.status" />
       </div>
-      <div class="flex align-items-center gap-2 pt-3 mt-3" style="border-top: 1px solid var(--p-surface-100)">
+      <div v-if="isOwner" class="flex align-items-center gap-2 pt-3 mt-3" style="border-top: 1px solid var(--p-surface-100)">
         <Button v-if="i.status === 'Abierto'" :label="t('incidents.actions.inspect')" severity="secondary" outlined size="small" @click="inspect(i.id)" />
         <Button v-if="i.status === 'En revisión'" :label="t('incidents.actions.resolve')" size="small" @click="resolve(i.id)" />
         <Button icon="pi pi-trash" text rounded severity="danger" class="ml-auto" @click="remove(i.id)" />

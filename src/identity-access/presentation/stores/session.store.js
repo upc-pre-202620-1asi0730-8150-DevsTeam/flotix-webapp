@@ -26,8 +26,8 @@ export const useSessionStore = defineStore('session', {
       this.user = identityService.enterPreview(role)
     },
     updateProfile(patch) {
-      identityService.updateProfile(this.user.id, patch)
-      this.user = identityService.currentUser()
+      this.user = identityService.updateProfile(this.user?.id, patch)
+      return this.user
     },
     async login(email, password, remember) {
       this.user = await identityService.signIn(email, password, remember)

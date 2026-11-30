@@ -23,8 +23,8 @@ const session = useSessionStore()
 const fleet = useFleetStore()
 const maintenance = useMaintenanceStore()
 
-const user = session.user
-const actorId = computed(() => session.actorId ?? user?.id)
+const user = computed(() => session.user)
+const actorId = computed(() => session.actorId ?? user.value?.id)
 const myRequests = computed(() => maintenance.requests.filter((r) => r.mechanicId === actorId.value).sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt)))
 const pending = computed(() => myRequests.value.filter((r) => r.status === MaintenanceStatus.PENDING))
 const inRepair = computed(() => myRequests.value.filter((r) => r.status === MaintenanceStatus.IN_REPAIR))
