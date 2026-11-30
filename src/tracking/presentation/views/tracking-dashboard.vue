@@ -100,10 +100,12 @@ onUnmounted(() => tracking.stopMonitoring())
   </div>
 
   <EmptyState v-if="!tracking.devices.length" icon="signal" :message="t('tracking.empty')">
-    <div class="flex justify-content-center gap-2 mt-3">
-      <AppButton v-if="hasUnequippedVehicles" icon="pi pi-plus" @click="linkOpen = true">{{ t('tracking.linkDevice') }}</AppButton>
-      <AppButton variant="ghost" @click="router.push('/commerce')">{{ t('tracking.goStore') }}</AppButton>
-    </div>
+    <template #action>
+      <div class="flex justify-content-center flex-wrap gap-2">
+        <AppButton v-if="hasUnequippedVehicles" icon="pi pi-plus" @click="linkOpen = true">{{ t('tracking.linkDevice') }}</AppButton>
+        <AppButton variant="ghost" @click="router.push('/commerce')">{{ t('tracking.goStore') }}</AppButton>
+      </div>
+    </template>
   </EmptyState>
 
   <div v-else class="grid">

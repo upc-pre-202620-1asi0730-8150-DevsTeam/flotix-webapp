@@ -5,6 +5,8 @@ import { useConfirm } from 'primevue/useconfirm'
 import { useFuelStore } from '../stores/fuel.store.js'
 import { useApiFeedback } from '@/shared/presentation/composables/use-api-feedback.js'
 import { useFleetStore } from '@/fleet-management/presentation/stores/fleet.store.js'
+import { useSessionStore } from '@/identity-access/presentation/stores/session.store.js'
+import { UserRole } from '@/identity-access/domain/model/value-objects/user-role.js'
 
 import PageHeader from '@/shared/presentation/components/page-header.component.vue'
 import AppButton from '@/shared/presentation/components/app-button.component.vue'
@@ -22,7 +24,9 @@ const router = useRouter()
 const confirm = useConfirm()
 const fuel = useFuelStore()
 const fleet = useFleetStore()
+const session = useSessionStore()
 const { run } = useApiFeedback()
+const isOwner = computed(() => session.role === UserRole.OWNER)
 
 function plate(id) {
   return fleet.byId(id)?.plate ?? '—'
@@ -88,7 +92,7 @@ const anomalies = computed(() => fuel.records.filter((r) => r.anomalous).length)
           </span>
         </template>
       </Column>
-      <Column :header="t('common.actions')" style="width: 6rem">
+      <Column v-if="isOwner" :header="t('common.actions')" style="width: 6rem">
         <template #body="{ data }">
           <Button icon="pi pi-trash" text rounded severity="danger" @click="remove(data.id)" />
         </template>

@@ -20,6 +20,9 @@ export const Session = {
     }
     return null
   },
+  isRemembered() {
+    return localStorage.getItem(SESSION_KEY) !== null
+  },
   clear() {
     localStorage.removeItem(SESSION_KEY)
     sessionStorage.removeItem(SESSION_KEY)

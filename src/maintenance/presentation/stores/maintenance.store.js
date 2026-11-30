@@ -2,6 +2,7 @@ import { defineStore } from 'pinia'
 import { maintenanceService } from '../../application/maintenance-coordination.js'
 import { useFleetStore } from '@/fleet-management/presentation/stores/fleet.store.js'
 import { useSessionStore } from '@/identity-access/presentation/stores/session.store.js'
+import { UserRole } from '@/identity-access/domain/model/value-objects/user-role.js'
 
 /** Pinia store — Maintenance Management. Wraps MaintenanceCoordination (REST API). */
 export const useMaintenanceStore = defineStore('maintenance', {
@@ -13,8 +14,16 @@ export const useMaintenanceStore = defineStore('maintenance', {
   },
   actions: {
     async load() {
+      const session = useSessionStore()
       const requests = await maintenanceService.listRequests()
-      if (useSessionStore().scopedOwnerId) {
+      if (session.role === UserRole.MECHANIC) {
+        const actorId = session.actorId
+        this.requests = actorId ? requests.filter((r) => r.mechanicId === actorId) : []
+      } else if (session.role === UserRole.DRIVER) {
+        const actorId = session.actorId
+        const myVehicleIds = new Set(useFleetStore().vehicles.filter((v) => v.driverId === actorId).map((v) => v.id))
+        this.requests = requests.filter((r) => myVehicleIds.has(r.vehicleId))
+      } else if (session.scopedOwnerId) {
         const vehicleIds = useFleetStore().vehicleIds
         this.requests = requests.filter((r) => vehicleIds.has(r.vehicleId))
       } else {

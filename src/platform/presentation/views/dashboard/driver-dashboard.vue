@@ -29,8 +29,8 @@ const maintenance = useMaintenanceStore()
 const incidents = useIncidentsStore()
 const alerts = useAlertsStore()
 
-const user = session.user
-const actorId = computed(() => session.actorId ?? user?.id)
+const user = computed(() => session.user)
+const actorId = computed(() => session.actorId ?? user.value?.id)
 const myVehicle = computed(() => fleet.vehicles.find((v) => v.driverId === actorId.value) ?? null)
 const myFuelRecords = computed(() => fuel.records.filter((r) => r.driverId === actorId.value).sort((a, b) => new Date(b.date) - new Date(a.date)))
 const efficiency = computed(() => (myVehicle.value ? fuel.efficiencyFor(myVehicle.value.id) : []))

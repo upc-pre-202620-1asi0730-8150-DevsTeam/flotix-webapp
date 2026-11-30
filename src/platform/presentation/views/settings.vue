@@ -30,25 +30,44 @@ const fleet = useFleetStore()
 const commerce = useCommerceStore()
 const preferences = usePreferencesStore()
 
-const user = session.user
-const isOwner = user?.role === UserRole.OWNER
+const user = computed(() => session.user)
+const isOwner = computed(() => user.value?.role === UserRole.OWNER)
+const isMechanic = computed(() => user.value?.role === UserRole.MECHANIC)
 
 // Plan bought at sign-up (simulated). Demo owners without a purchase keep the original Growth / 4417 placeholders.
-const subscription = user?.subscription ?? subscriptionService.forUser(user?.id)
-const currentPlanName = findPlan(subscription?.planId)?.name ?? 'Growth'
-const cardLast4 = subscription?.cardLast4 || '4417'
-const cardExpiry = subscription?.cardExpiry || '08/28'
+const subscription = computed(() => user.value?.subscription ?? subscriptionService.forUser(user.value?.id))
+const currentPlanName = computed(() => findPlan(subscription.value?.planId)?.name ?? 'Growth')
+const cardLast4 = computed(() => subscription.value?.cardLast4 || '4417')
+const cardExpiry = computed(() => subscription.value?.cardExpiry || '08/28')
 
-const tabs = computed(() => (isOwner ? ['account', 'fleet', 'notifications', 'billing'] : ['account', 'notifications']).map((id) => ({ id, label: t(`settings.tabs.${id}`) })))
+const tabs = computed(() => (isOwner.value ? ['account', 'fleet', 'notifications', 'billing'] : ['account', 'notifications']).map((id) => ({ id, label: t(`settings.tabs.${id}`) })))
 const activeTab = ref('account')
 
 // --- Account ---
-const accountForm = ref({ name: user?.name ?? '', email: user?.email ?? '', companyName: user?.companyName ?? '', workshopName: user?.workshopName ?? '' })
+const accountForm = ref({
+  name: user.value?.name ?? '',
+  email: user.value?.email ?? '',
+  companyName: user.value?.companyName ?? '',
+  workshopName: user.value?.workshopName ?? ''
+})
 const accountSaved = ref(false)
+const accountError = ref('')
 function saveAccount() {
-  session.updateProfile({ ...accountForm.value })
-  accountSaved.value = true
-  setTimeout(() => (accountSaved.value = false), 3000)
+  accountError.value = ''
+  try {
+    const updated = session.updateProfile({
+      name: accountForm.value.name,
+      ...(isOwner.value ? { companyName: accountForm.value.companyName } : {}),
+      ...(isMechanic.value ? { workshopName: accountForm.value.workshopName } : {})
+    })
+    accountForm.value.name = updated?.name ?? accountForm.value.name
+    accountForm.value.companyName = updated?.companyName ?? ''
+    accountForm.value.workshopName = updated?.workshopName ?? ''
+    accountSaved.value = true
+    setTimeout(() => (accountSaved.value = false), 3000)
+  } catch (error) {
+    accountError.value = error?.message?.startsWith('auth.') ? t(error.message) : (error?.message ?? t('api.actionFailed'))
+  }
 }
 
 // --- Fleet (Owner only) ---
@@ -65,10 +84,10 @@ function saveFleetPrefs() {
 }
 
 // --- Notifications ---
-const notifForm = ref(preferences.notificationsFor(user?.id))
+const notifForm = ref(preferences.notificationsFor(user.value?.id))
 const notifSaved = ref(false)
 function saveNotifPrefs() {
-  preferences.saveNotificationsFor(user.id, { ...notifForm.value })
+  preferences.saveNotificationsFor(user.value?.id, { ...notifForm.value })
   notifSaved.value = true
   setTimeout(() => (notifSaved.value = false), 3000)
 }
@@ -106,19 +125,19 @@ const totalSpent = computed(() => commerce.orders.reduce((a, o) => a + o.totalAm
             </div>
             <div class="col-12 sm:col-6 flex flex-column gap-1">
               <label class="text-sm font-medium text-heading">{{ t('settings.account.email') }}</label>
-              <InputText v-model="accountForm.email" fluid />
+              <InputText v-model="accountForm.email" disabled fluid />
             </div>
           </div>
         </div>
 
-        <div class="rounded-2xl border-subtle shadow-card p-3" style="background: var(--p-surface-0)">
+        <div v-if="isOwner || isMechanic" class="rounded-2xl border-subtle shadow-card p-3" style="background: var(--p-surface-0)">
           <h2 class="text-sm font-bold text-heading m-0 mb-3">{{ t('settings.account.company') }}</h2>
           <div class="grid">
-            <div class="col-12 sm:col-6 flex flex-column gap-1">
+            <div v-if="isOwner" class="col-12 sm:col-6 flex flex-column gap-1">
               <label class="text-sm font-medium text-heading">{{ t('settings.account.companyName') }}</label>
               <InputText v-model="accountForm.companyName" fluid />
             </div>
-            <div class="col-12 sm:col-6 flex flex-column gap-1">
+            <div v-if="isMechanic" class="col-12 sm:col-6 flex flex-column gap-1">
               <label class="text-sm font-medium text-heading">{{ t('settings.account.workshopName') }}</label>
               <InputText v-model="accountForm.workshopName" fluid />
             </div>
@@ -126,7 +145,8 @@ const totalSpent = computed(() => commerce.orders.reduce((a, o) => a + o.totalAm
         </div>
 
         <div class="flex align-items-center justify-content-end gap-3">
-          <p v-if="accountSaved" class="flotix-saved text-sm font-medium m-0" role="status"><i class="pi pi-check" aria-hidden="true" />{{ t('settings.saved') }}</p>
+          <p v-if="accountError" class="text-sm font-medium m-0" style="color: var(--p-red-600, #dc2626)" role="alert">{{ accountError }}</p>
+          <p v-else-if="accountSaved" class="flotix-saved text-sm font-medium m-0" role="status"><i class="pi pi-check" aria-hidden="true" />{{ t('settings.saved') }}</p>
           <AppButton @click="saveAccount">{{ t('settings.saveChanges') }}</AppButton>
         </div>
       </div>
