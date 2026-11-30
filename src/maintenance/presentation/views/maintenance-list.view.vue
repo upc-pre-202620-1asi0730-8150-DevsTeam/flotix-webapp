@@ -7,6 +7,7 @@ import { useApiFeedback } from '@/shared/presentation/composables/use-api-feedba
 import { MaintenanceStatus } from '../../domain/model/value-objects/maintenance-status.js'
 import { useFleetStore } from '@/fleet-management/presentation/stores/fleet.store.js'
 import { useSessionStore } from '@/identity-access/presentation/stores/session.store.js'
+import { UserRole } from '@/identity-access/domain/model/value-objects/user-role.js'
 
 import PageHeader from '@/shared/presentation/components/page-header.component.vue'
 import AppButton from '@/shared/presentation/components/app-button.component.vue'
@@ -26,9 +27,38 @@ const session = useSessionStore()
 const mechanics = session.mechanics
 const { run } = useApiFeedback()
 
-const decide = (id, approved) => run(() => maintenance.approveOrRejectBudget(id, approved), { errorSummary: t('maintenance.decisionError') })
+const isOwner = computed(() => session.role === UserRole.OWNER)
+const isMechanic = computed(() => session.role === UserRole.MECHANIC)
+
+function decide(request, approved) {
+  const cost = Number(request.estimatedCost ?? 0).toFixed(2)
+  confirm.require({
+    message: t(approved ? 'maintenance.confirmApprove' : 'maintenance.confirmReject', {
+      plate: plate(request.vehicleId),
+      cost
+    }),
+    header: t('confirm.header'),
+    icon: approved ? 'pi pi-check-circle' : 'pi pi-exclamation-triangle',
+    acceptLabel: t(approved ? 'maintenance.actions.approve' : 'maintenance.actions.reject'),
+    rejectLabel: t('confirm.reject'),
+    acceptProps: { severity: approved ? 'primary' : 'danger' },
+    accept: () =>
+      run(() => maintenance.approveOrRejectBudget(request.id, approved), {
+        errorSummary: t('maintenance.decisionError'),
+        successMessage: t('maintenance.decisionSaved')
+      })
+  })
+}
 const startRepair = (id) => run(() => maintenance.updateRepairStatus(id, 'En reparación'), { errorSummary: t('maintenance.startError') })
 const complete = (id) => run(() => maintenance.completeMaintenance(id), { errorSummary: t('maintenance.completeError') })
+
+function hasActions(request) {
+  if (isOwner.value) return true
+  if (isMechanic.value) {
+    return [MaintenanceStatus.PENDING, MaintenanceStatus.APPROVED, MaintenanceStatus.IN_REPAIR].includes(request.status)
+  }
+  return false
+}
 
 function plate(id) {
   return fleet.byId(id)?.plate ?? '—'
@@ -63,7 +93,7 @@ const completed = computed(() => maintenance.requests.filter((r) => r.status ===
     :subtitle="t('maintenance.subtitle')"
   >
     <template #actions>
-      <AppButton icon="pi pi-plus" @click="router.push('/maintenance/new')">{{ t('maintenance.new') }}</AppButton>
+      <AppButton v-if="isOwner" icon="pi pi-plus" @click="router.push('/maintenance/new')">{{ t('maintenance.new') }}</AppButton>
     </template>
   </PageHeader>
 
@@ -89,15 +119,15 @@ const completed = computed(() => maintenance.requests.filter((r) => r.status ===
         <StatusBadge :status="r.status" />
       </div>
 
-      <div class="flex flex-wrap align-items-center gap-2 pt-3 mt-3" style="border-top: 1px solid var(--p-surface-100)">
-        <Button v-if="r.status === 'Pendiente'" :label="t('maintenance.actions.quote')" severity="secondary" outlined size="small" @click="router.push(`/maintenance/${r.id}/quote`)" />
-        <template v-if="r.status === 'Presupuestado'">
-          <Button :label="t('maintenance.actions.approve')" size="small" @click="decide(r.id, true)" />
-          <Button :label="t('maintenance.actions.reject')" severity="danger" outlined size="small" @click="decide(r.id, false)" />
+      <div v-if="hasActions(r)" class="flex flex-wrap align-items-center gap-2 pt-3 mt-3" style="border-top: 1px solid var(--p-surface-100)">
+        <Button v-if="isMechanic && r.status === 'Pendiente'" :label="t('maintenance.actions.quote')" severity="secondary" outlined size="small" @click="router.push(`/maintenance/${r.id}/quote`)" />
+        <template v-if="isOwner && r.status === 'Presupuestado'">
+          <Button :label="t('maintenance.actions.approve')" size="small" @click="decide(r, true)" />
+          <Button :label="t('maintenance.actions.reject')" severity="danger" outlined size="small" @click="decide(r, false)" />
         </template>
-        <Button v-if="r.status === 'Aprobado'" :label="t('maintenance.actions.start')" severity="warn" size="small" @click="startRepair(r.id)" />
-        <Button v-if="r.status === 'En reparación'" :label="t('maintenance.actions.complete')" size="small" @click="complete(r.id)" />
-        <Button icon="pi pi-trash" text rounded severity="danger" class="ml-auto" @click="remove(r.id)" />
+        <Button v-if="isMechanic && r.status === 'Aprobado'" :label="t('maintenance.actions.start')" severity="warn" size="small" @click="startRepair(r.id)" />
+        <Button v-if="isMechanic && r.status === 'En reparación'" :label="t('maintenance.actions.complete')" size="small" @click="complete(r.id)" />
+        <Button v-if="isOwner" icon="pi pi-trash" text rounded severity="danger" class="ml-auto" @click="remove(r.id)" />
       </div>
     </div>
   </div>
